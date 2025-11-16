@@ -1,0 +1,37 @@
+# Build directories
+build/
+build-release/
+build-debug/
+build-release/*
+build-debug/*
+
+# CMake snapshots
+CMakeCache.txt
+CMakeFiles/
+CTestTestfile.cmake
+cmake_install.cmake
+Makefile
+Makefile.cmake
+Makefile2
+InstallScripts.json
+cmake.check_cache
+*.log
+
+# Generated binaries and libraries
+channel_eq_benchmark
+tests/test_*
+week12_lib.a
+libweek12_lib.a
+libweek12_lib.so
+
+# IDE-specific
+.idea/
+*.iml
+
+# Python stuff
+__pycache__/
+*.pyc
+
+# Misc
+output.txt
+
