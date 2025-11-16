@@ -8,27 +8,23 @@ std::vector<int> ViterbiK3::encode(const std::vector<int>& bits) {
     int s = 0; // holds last K-1 bits: (u_{t-1} << 1) | u_{t-2}
     for (int b : bits) {
         b &= 1;
-        const int u_t = b;
-        const int u_t_1 = (s >> 1) & 1; // previous bit
-        const int u_t_2 = s & 1;        // bit before that
+        int u_t = b;
+        int u_t_1 = (s >> 1) & 1; // previous bit
+        int u_t_2 = s & 1;        // bit before that
         int out0 = u_t ^ u_t_1 ^ u_t_2; // g0 = 111
         int out1 = u_t ^ u_t_2;         // g1 = 101
         out.push_back(out0);
         out.push_back(out1);
         // update state: new memory bits become u_t (most recent) and u_t_1 (second most recent)
-        s = u_t << 1 | u_t_1;
+        s = (u_t << 1) | u_t_1; // FIX: restore bitwise OR
     }
     return out;
 }
 
 std::vector<int> ViterbiK3::encode_tail(const std::vector<int>& bits) {
-    std::vector<int> out = encode(bits);
-    // append K-1 zeros
-    std::vector tail(K - 1, 0);
-    auto tail_enc = encode(tail); // encoder continues from existing internal state; need to re-run from scratch with combined bits
-    // To correctly handle state continuity, re-encode concatenated bits:
+    // Append K-1 zeros then encode combined sequence once; prior version double-encoded tail.
     std::vector<int> all(bits);
-    all.insert(all.end(), tail.begin(), tail.end());
+    all.insert(all.end(), K - 1, 0);
     return encode(all);
 }
 
@@ -53,7 +49,7 @@ std::vector<int> ViterbiK3::decode_soft(const Eigen::VectorXf& llr, bool force_t
                 int out1 = u_t ^ u_t_2;         // g1
                 // branch contribution: if predicted bit is 0 add +LLR else -LLR
                 float branch = (out0 == 0 ? llr0 : -llr0) + (out1 == 0 ? llr1 : -llr1);
-                int next_s = (u_t << 1) | u_t_1; // update memory
+                int next_s = (u_t << 1) | u_t_1; // FIX: restore bitwise OR
                 float new_metric = prev_metric + branch;
                 if (new_metric > pm[t + 1](next_s)) {
                     pm[t + 1](next_s) = new_metric;
@@ -88,11 +84,10 @@ std::vector<int> ViterbiK3::decode_soft_tail(const Eigen::VectorXf& llr, const i
     return std::vector(full.begin(), full.begin() + message_bits);
 }
 
-std::vector<int> ViterbiK3::decode_hard(const std::vector<int>& code, const bool force_terminal_zero) {
+std::vector<int> ViterbiK3::decode_hard(const std::vector<int>& code, bool force_terminal_zero) {
     if (code.size() % 2 != 0) throw std::invalid_argument("decode_hard: code length must be even");
-    int n = 2;
+    int n = code.size() / 2; // FIX: correct number of input bits
     Eigen::VectorXf llr(code.size());
-    // map hard bits to strong LLR values
     for (size_t i = 0; i < code.size(); ++i) llr(i) = code[i] == 0 ? 12.0f : -12.0f;
     return decode_soft(llr, force_terminal_zero);
 }

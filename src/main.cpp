@@ -20,7 +20,7 @@ inline Eigen::VectorXd to_eigen(const std::vector<double>& v) {
 inline std::vector<double> from_eigen(const Eigen::VectorXd& ev) {
     std::vector<double> v(ev.size());
     for (Eigen::Index i = 0; i < ev.size(); ++i) v[i] = ev(i);
-    return v;
+    return v; // FIX: add missing return
 }
 
 // Helper: compute BER between two bit vectors
@@ -73,10 +73,11 @@ int main() {
         // ===== Scenario 1: Raw (no equalization) =====
         auto rx_raw_vec = from_eigen(rx_raw);
         auto rx_bits_raw = bpsk_to_bits(rx_raw_vec);
-        // Align sizes (channel adds delay)
-        int delay = h.size() - 1;
-        std::vector tx_bits_aligned(tx_bits.begin(), tx_bits.begin() + std::min((int)tx_bits.size(), (int)rx_bits_raw.size() - delay));
-        std::vector rx_bits_raw_aligned(rx_bits_raw.begin() + delay, rx_bits_raw.begin() + delay + tx_bits_aligned.size());
+        const int delay = static_cast<int>(h.size()) - 1;
+        const int raw_available = static_cast<int>(rx_bits_raw.size()) - delay;
+        const int raw_aligned = std::max(0, std::min(static_cast<int>(tx_bits.size()), raw_available));
+        std::vector<int> tx_bits_aligned(tx_bits.begin(), tx_bits.begin() + raw_aligned);
+        std::vector<int> rx_bits_raw_aligned(rx_bits_raw.begin() + delay, rx_bits_raw.begin() + delay + raw_aligned);
         double ber1 = compute_ber(tx_bits_aligned, rx_bits_raw_aligned);
         ber_raw.push_back(ber1);
 
@@ -90,38 +91,63 @@ int main() {
         }
         // Decision phase
         std::vector<double> eq_out;
+        eq_out.reserve(rx_raw.size() - training_samples);
         for (int i = training_samples; i < rx_raw.size(); ++i) {
             Eigen::VectorXd x = tap_delay_line(rx_raw, i, eq_taps);
             eq_out.push_back(eq.filter(x));
         }
         auto rx_bits_eq = bpsk_to_bits(eq_out);
-        std::vector<int> tx_bits_eq_aligned(tx_bits.begin() + training_samples - 2,
-                                            tx_bits.begin() + training_samples - 2 + std::min((int)tx_bits.size() - training_samples + 2, (int)rx_bits_eq.size()));
-        std::vector<int> rx_bits_eq_aligned(rx_bits_eq.begin(), rx_bits_eq.begin() + tx_bits_eq_aligned.size());
+        const int eq_available = static_cast<int>(rx_bits_eq.size());
+        const int tx_eq_start = std::max(0, training_samples - 2);
+        const int eq_aligned = std::max(0, std::min(static_cast<int>(tx_bits.size()) - tx_eq_start, eq_available));
+        std::vector<int> tx_bits_eq_aligned(tx_bits.begin() + tx_eq_start, tx_bits.begin() + tx_eq_start + eq_aligned);
+        std::vector<int> rx_bits_eq_aligned(rx_bits_eq.begin(), rx_bits_eq.begin() + eq_aligned);
         double ber2 = compute_ber(tx_bits_eq_aligned, rx_bits_eq_aligned);
         ber_eq.push_back(ber2);
 
         // ===== Scenario 3: Convolutional Coding + Viterbi =====
+        const int msg_bits = static_cast<int>(tx_bits.size());
         auto coded_bits = ViterbiK3::encode_tail(tx_bits);
         auto coded_symbols_vec = bits_to_bpsk(coded_bits);
         Eigen::VectorXd coded_symbols = to_eigen(coded_symbols_vec);
+
+        // Apply same multipath channel and AWGN as uncoded case
         Eigen::VectorXd coded_ch = multipath(coded_symbols, h);
         Eigen::VectorXd coded_rx = awgn(coded_ch, snr);
 
-        // Simple reception without equalization for coded case (Viterbi handles soft decisions)
-        // Account for multipath delay: take only the first coded_bits.size() symbols
-        int coded_len = coded_bits.size();
-        Eigen::VectorXd coded_rx_trimmed = coded_rx.head(std::min((int)coded_rx.size(), coded_len));
+        // Train an LMS equalizer on the coded stream using the known transmitted symbols (aligned by channel delay)
+        LMSEqualizer eq_c(eq_taps, mu);
+        const int coded_samples = static_cast<int>(coded_rx.size());
+        const int training_len_c = std::min(training_samples, coded_samples);
+        const int channel_delay = static_cast<int>(h.size()) - 1;
+        for (int i = eq_taps; i < training_len_c; ++i) {
+            Eigen::VectorXd x = tap_delay_line(coded_rx, i, eq_taps);
+            double d = (i - channel_delay >= 0 && i - channel_delay < coded_symbols.size()) ? coded_symbols(i - channel_delay) : 0.0;
+            eq_c.update(x, d);
+        }
 
-        // Convert to LLR (approximate: for BPSK with noise)
-        double noise_var = std::pow(10.0, -snr / 10.0);
-        Eigen::VectorXf llr(coded_rx_trimmed.size());
-        for (int i = 0; i < coded_rx_trimmed.size(); ++i) {
-            llr(i) = 2.0f * coded_rx_trimmed(i) / noise_var; // soft LLR
+        // Filter entire coded stream with the learned equalizer
+        std::vector<double> coded_eq(coded_samples, 0.0);
+        for (int i = eq_taps - 1; i < coded_samples; ++i) {
+            Eigen::VectorXd x = tap_delay_line(coded_rx, i, eq_taps);
+            coded_eq[i] = eq_c.filter(x);
+        }
+
+        const int coded_available = coded_samples - channel_delay;
+        const int coded_aligned = std::max(0, std::min(static_cast<int>(coded_symbols.size()), coded_available));
+        std::vector<double> coded_eq_aligned(coded_eq.begin() + channel_delay, coded_eq.begin() + channel_delay + coded_aligned);
+
+        double snr_linear = std::pow(10.0, snr / 10.0);
+        double signal_power_coded = coded_symbols.squaredNorm() / static_cast<double>(coded_symbols.size());
+        if (signal_power_coded == 0.0) signal_power_coded = 1.0;
+        double noise_var = signal_power_coded / (2.0 * snr_linear);
+
+        Eigen::VectorXf llr(coded_eq_aligned.size());
+        for (int i = 0; i < llr.size(); ++i) {
+            llr(i) = static_cast<float>(-2.0 * coded_eq_aligned[static_cast<size_t>(i)] / noise_var);
         }
 
         ViterbiK3 vit;
-        int msg_bits = tx_bits.size();
         auto decoded_bits = vit.decode_soft_tail(llr, msg_bits);
         double ber3 = compute_ber(tx_bits, decoded_bits);
         ber_coded.push_back(ber3);

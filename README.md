@@ -152,8 +152,8 @@ plot_results.py (Python)
 2. **Encode** with (7,5) convolutional code → 2× bits
 3. **Modulate** to BPSK symbols (±1)
 4. **Channel**: Convolve with multipath, add AWGN
-5. **Equalize** (LMS) or demodulate directly
-6. **Decode** with Viterbi (hard or soft)
+5. **Equalize** (LMS) — used for both uncoded and coded paths prior to decisions
+6. **Decode** with Viterbi (hard or soft) for the coded branch
 7. **Compare** to original bits → compute BER
 8. **Repeat** for multiple SNR values (0 dB to 12 dB)
 9. **Export** results to CSV
@@ -360,27 +360,21 @@ cd build-release
 ./channel_eq_benchmark
 ```
 
-**Expected Output**:
+After the latest changes, all three signal paths traverse the same multipath + AWGN channel. The LMS equalizer is trained on both the uncoded stream (prior to hard slicing) and the coded stream (prior to LLR generation and Viterbi decoding). A representative Release run with 10,000 bits/SNR across SNR ∈ {0,2,4,6,8,10,12,14,15} dB produces:
+
+| SNR (dB) | BER_raw | BER_eq  | BER_coded |
+|----------|--------:|--------:|----------:|
+| 0        | 5.58e-01| 1.11e-01| 2.33e-02  |
+| 2        | 5.59e-01| 7.16e-02| 4.70e-03  |
+| 4        | 5.62e-01| 3.96e-02| 1.30e-03  |
+| 6        | 5.60e-01| 2.08e-02| 7.00e-04  |
+| 8        | 5.53e-01| 9.68e-03| 4.00e-04  |
+| 10       | 5.40e-01| 4.00e-03| 1.00e-04  |
+| ≥12      | ≤5.27e-01| ≤1.47e-03| 0.00e+00 |
+
+The console shows progress for each SNR point and finishes with:
 ```
-Channel Equalization Benchmark - Boring Projects Week 12
-=========================================================
-
-Configuration:
-  SNR Range: 0 to 12 dB (step: 1.5 dB)
-  Bits per SNR: 100,000
-  Channel: 3-tap multipath [0.8, 0.5, 0.3]
-  LMS: 15 taps, μ=0.05, training=500 symbols
-  Conv Code: (7,5), K=3, rate 1/2
-
-Running BER sweep...
-
-SNR =  0.0 dB | BER_raw = 4.12e-01 | BER_eq = 2.87e-01 | BER_coded = 1.95e-01 | [=====>    ] 11%
-SNR =  1.5 dB | BER_raw = 3.45e-01 | BER_eq = 1.92e-01 | BER_coded = 8.34e-02 | [========> ] 22%
-...
-SNR = 12.0 dB | BER_raw = 8.23e-04 | BER_eq = 4.12e-05 | BER_coded = 2.11e-07 | [==========] 100%
-
-Results saved to: benchmarks/ber_results.csv
-Benchmark completed in 47.3 seconds
+Results written to benchmarks/ber_results.csv
 ```
 
 ### Command-Line Options
