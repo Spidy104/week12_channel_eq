@@ -2,6 +2,7 @@
 #include "lms_equalizer.h"
 #include <cmath>
 
+
 LMSEqualizer::LMSEqualizer(const int taps, const double mu)
     : w(), mu(mu) {
     if (taps <= 0) throw std::invalid_argument("LMSEqualizer: taps must be > 0");

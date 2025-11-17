@@ -10,7 +10,8 @@ std::vector<int> Hamming74::encode(const std::vector<int>& data) {
         const int p1 = d[0] ^ d[1] ^ d[3];
         const int p2 = d[0] ^ d[2] ^ d[3];
         const int p3 = d[1] ^ d[2] ^ d[3];
-        for (int c[7] = {p1, p2, d[0], p3, d[1], d[2], d[3]}; int k : c) code.push_back(k);
+        int c[7] = {p1, p2, d[0], p3, d[1], d[2], d[3]};
+        for (int k = 0; k < 7; ++k) code.push_back(c[k]);
     }
     return code;
 }

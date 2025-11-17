@@ -5,9 +5,8 @@
 #include <fstream>
 #include <iostream>
 #include <algorithm>
-#include "matplotlibcpp.h"
 
-namespace plt = matplotlibcpp;
+
 
 // Helper: convert std::vector<double> to Eigen::VectorXd
 inline Eigen::VectorXd to_eigen(const std::vector<double>& v) {

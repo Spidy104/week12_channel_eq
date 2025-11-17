@@ -16,6 +16,8 @@ Makefile2
 InstallScripts.json
 cmake.check_cache
 *.log
+.cache/
+.idea/
 
 # Generated binaries and libraries
 channel_eq_benchmark

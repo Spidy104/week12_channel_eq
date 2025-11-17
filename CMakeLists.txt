@@ -5,6 +5,8 @@ set(CMAKE_CXX_STANDARD 20)
 find_package(Eigen3 REQUIRED)
 find_package(Python3 COMPONENTS Interpreter Development REQUIRED)
 
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
+
 # small static library for non-header-only sources
 add_library(week12_lib STATIC
 	src/hamming.cpp
